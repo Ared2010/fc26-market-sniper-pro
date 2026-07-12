@@ -1,0 +1,245 @@
+// ============================================================================
+// FC 26 Market Sniper Pro - Database Schema
+// ============================================================================
+// Nessun dato in questo schema viene popolato con valori inventati.
+// Le tabelle sono progettate per essere alimentate da un MarketProvider reale.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Users & Auth (compatibile NextAuth)
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  watchlist     Watchlist[]
+  notifications Notification[]
+  marketScans   MarketScan[]
+  statistics    Statistic[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Dominio di mercato
+// ---------------------------------------------------------------------------
+
+enum CardRarity {
+  COMMON
+  RARE
+  SPECIAL
+  ICON
+  HERO
+  TOTS
+  TOTY
+  FUTURES_STAR
+  OTHER
+}
+
+enum CardType {
+  GOLD
+  SILVER
+  BRONZE
+  SPECIAL_EDITION
+}
+
+enum RecommendationSignal {
+  BUY_NOW   // 🟢 Compra subito
+  WAIT      // 🟡 Attendi
+  AVOID     // 🔴 Non conveniente
+}
+
+// Anagrafica giocatore/carta. I dati anagrafici arrivano dal MarketProvider,
+// mai generati o stimati dall'app.
+model Player {
+  id           String     @id @default(cuid())
+  externalId   String     @unique // id della carta lato provider dati
+  name         String
+  overall      Int
+  position     String
+  club         String
+  league       String
+  nationality  String
+  cardType     CardType
+  rarity       CardRarity
+  imageUrl     String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  prices        PlayerPrice[]
+  priceHistory  PriceHistory[]
+  watchlist     Watchlist[]
+  marketScans   MarketScan[]
+
+  @@index([name])
+  @@index([overall])
+  @@index([rarity])
+  @@index([position])
+  @@map("players")
+}
+
+// Snapshot di prezzo corrente per una carta, così come rilevato dal provider.
+model PlayerPrice {
+  id              String    @id @default(cuid())
+  playerId        String
+  buyNowMin       Int
+  averagePrice    Int
+  recommendedBuy  Int?
+  eaTax           Float     @default(0.05)
+  netProfit       Int?
+  roiPercent       Float?
+  marginPercent    Float?
+  signal          RecommendationSignal?
+  platform        String    @default("common") // ps, xbox, pc, common
+  detectedAt      DateTime  @default(now())
+  source          String    // identificativo del MarketProvider di origine
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId])
+  @@index([detectedAt])
+  @@map("player_prices")
+}
+
+// Storico prezzi per i grafici (24h / 7g / 30g).
+model PriceHistory {
+  id         String   @id @default(cuid())
+  playerId   String
+  price      Int
+  recordedAt DateTime @default(now())
+  platform   String   @default("common")
+  source     String
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId, recordedAt])
+  @@map("price_history")
+}
+
+// Watchlist personale dell'utente.
+model Watchlist {
+  id           String    @id @default(cuid())
+  userId       String
+  playerId     String
+  targetPrice  Int?
+  notifyOnDrop Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, playerId])
+  @@map("watchlist")
+}
+
+// Esecuzione di una scansione di mercato (es. Sniper Mode / polling).
+model MarketScan {
+  id              String   @id @default(cuid())
+  userId          String?
+  playerId        String?
+  opportunities    Int      @default(0)
+  averageProfit    Float?
+  averageRoi       Float?
+  triggeredBy      String   // "sniper" | "watchlist" | "manual" | "scheduled"
+  startedAt        DateTime @default(now())
+  finishedAt       DateTime?
+  status           String   @default("completed") // pending | completed | failed
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  player Player? @relation(fields: [playerId], references: [id], onDelete: SetNull)
+
+  @@index([startedAt])
+  @@map("market_scans")
+}
+
+// Notifiche generate (es. prezzo target raggiunto in watchlist).
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  read      Boolean  @default(false)
+  type      String   // "price_drop" | "opportunity" | "system"
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+  @@map("notifications")
+}
+
+// Statistiche aggregate giornaliere per la dashboard.
+model Statistic {
+  id               String   @id @default(cuid())
+  userId           String?
+  date             DateTime @db.Date
+  opportunitiesFound Int    @default(0)
+  averageProfit     Float?
+  averageRoi        Float?
+  totalScans        Int     @default(0)
+  createdAt         DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@map("statistics")
+}
