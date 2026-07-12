@@ -6,7 +6,7 @@ export const notificationRepository = {
     title: string;
     message: string;
     type: 'price_drop' | 'opportunity' | 'system';
-    metadata?: Record<string, unknown>;
+    metadata?: any;
   }) {
     return prisma.notification.create({ data });
   },
