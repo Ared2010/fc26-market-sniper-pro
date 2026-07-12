@@ -101,7 +101,7 @@ export function PlayerFilters() {
               onChange={(e) =>
                 updateFilter(
                   'rarity',
-                  e.target.value ? [e.target.value as typeof rarities[number]] : undefined
+                  e.target.value ? [e.target.value as any] : undefined
                 )
               }
             >
@@ -120,7 +120,7 @@ export function PlayerFilters() {
               onChange={(e) =>
                 updateFilter(
                   'cardType',
-                  e.target.value ? [e.target.value as typeof cardTypes[number]] : undefined
+                  e.target.value ? [e.target.value as any] : undefined
                 )
               }
             >
