@@ -44,6 +44,6 @@ export function getMarketProvider(): MarketProvider {
   const providerKey = process.env.MARKET_PROVIDER ?? 'none';
   const factory = providerFactories[providerKey] ?? providerFactories.none;
 
-  cachedProvider = factory();
+  cachedProvider = factory ? factory() : new NotConfiguredMarketProvider();
   return cachedProvider;
 }
